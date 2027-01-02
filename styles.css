@@ -120,7 +120,9 @@ kbd { font: 13px/1 var(--mono); padding: 4px 6px; border: 1px solid var(--line);
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; font-weight: 600; color: var(--muted); padding: 12px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; } td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; } tr:last-child td { border-bottom: 0; } tbody tr:hover { background: var(--sunk); }
 @media (max-width: 700px) { .wide { display: none; } th, td { padding-inline: 10px; } }
-.sky { width: 100%; touch-action: pan-y; } .sky .star { cursor: pointer; outline-offset: 4px; } .sky .star, .sky .link { transition: opacity .2s; } .sky .link line { stroke: var(--muted); stroke-opacity: .55; } .sky text { fill: var(--ink); font: 600 14px var(--sans); text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 5px; stroke-linejoin: round; } .sky .link text { font: 13px var(--mono); fill: var(--muted); }
+.sky { width: 100%; touch-action: pan-y; } .sky text { fill: var(--ink); font-family: var(--sans); font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 5px; stroke-linejoin: round; }
+.neuron { cursor: pointer; outline: none; transition: opacity .2s; --n: var(--terra); } .neuron.grasped { --n: var(--amber); } .neuron.mastered { --n: var(--sage); } .neuron .core { fill: var(--n); } .neuron .halo { fill: var(--n); opacity: .18; transition: opacity .2s; } .neuron:hover .halo, .neuron:focus-visible .halo, .neuron[aria-pressed=true] .halo { opacity: .5; } .neuron:focus-visible .halo { stroke: var(--ink); stroke-width: 2px; opacity: 1; } .sky .neuron .count { font: 500 15px var(--mono); fill: #1A1918; stroke: none; }
+.wire { fill: none; stroke: var(--muted); stroke-opacity: .38; stroke-linecap: round; transition: opacity .2s; } .wire.hot { stroke: var(--terra); stroke-opacity: .9; stroke-dasharray: 3 9; animation: pulse .8s linear infinite; } @keyframes pulse { to { stroke-dashoffset: -12; } }
 
 /* Overlays */
 .veil { position: fixed; inset: 0; z-index: 40; background: rgb(18 17 16 / .5); }

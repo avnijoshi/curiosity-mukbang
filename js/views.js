@@ -63,30 +63,51 @@ CM.Table = ({ go }) => {
     </div></div>`;
 };
 
-// Constellation: shared tags pull plates together.
+// Connections: every subject is a neuron. It grows each time it comes up, and links to the subjects it comes up with.
+const nice = t => t.length < 3 ? t.toUpperCase() : (t[0].toUpperCase() + t.slice(1)).replace(/-/g, ' ');
 const Sky = ({ items, go }) => {
-  const box = useRef(), [w, setW] = useState(800), [hot, setHot] = useState(null), H = w < 560 ? 620 : 600;
+  const box = useRef(), [w, setW] = useState(800), [hover, setHover] = useState(null), [sel, setSel] = useState(null), ai = CM.useAI(), st = CM.useStore(), phone = w < 560;
   useEffect(() => { const ro = new ResizeObserver(e => setW(Math.max(280, Math.round(e[0].contentRect.width)))); ro.observe(box.current); return () => ro.disconnect(); }, []);
-  const { pos, links, r } = useMemo(() => {
-    const n = items.length, r = n > 24 ? 22 : w < 560 ? 31 : n > 12 ? 34 : 44, links = [];
-    items.forEach((a, i) => items.forEach((b, j) => { if (j > i) { const tags = a.tags.filter(t => b.tags.includes(t)); if (tags.length) links.push({ i, j, tags }); } }));
-    const pos = items.map((_, i) => { const a = i * 2.4, d = Math.min(w, H) * .34 * Math.sqrt((i + .5) / Math.max(n, 1)); return { x: w / 2 + d * Math.cos(a) * (w > H ? 1.4 : 1), y: H / 2 + d * Math.sin(a) }; });
-    const gap = r * 2 + (w < 560 ? 62 : 88), rounds = n > 80 ? 90 : 320;
+  const { nodes, links, H } = useMemo(() => {
+    const by = new Map(); items.forEach(i => i.tags.forEach(t => by.set(t, [...(by.get(t) || []), i])));
+    const top = [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 90), n = top.length, grow = phone ? .78 : 1;
+    const nodes = top.map(([t, list], i) => {
+      const r = Math.min(66, 11 * Math.pow(list.length, .85)) * grow, fs = Math.min(26, 13 + 2.6 * (list.length - 1)), a = i * 2.4, d = 40 + 46 * Math.sqrt(i), label = nice(t);
+      return { t, label, list, r, fs, x: d * Math.cos(a) * 1.3, y: d * Math.sin(a), hw: Math.max(r, label.length * fs * .29) + 7, up: r + 8, down: r + fs + 14, score: Math.round(list.reduce((x, k) => x + k.masteryScore, 0) / list.length) };
+    });
+    const links = []; nodes.forEach((a, i) => nodes.forEach((b, j) => { if (j > i) { const c = a.list.filter(k => b.list.includes(k)).length; if (c) links.push({ i, j, c }); } }));
+    const rounds = n > 50 ? 160 : 340, wide = w - 16;
     for (let t = 0; t < rounds; t++) {
       const cool = 1 - t / rounds;
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const dx = pos[j].x - pos[i].x || .1, dy = pos[j].y - pos[i].y || .1, d = Math.hypot(dx, dy); if (d < gap * 1.7) { const f = (gap * 1.7 - d) / d * .12 * (cool + .15); pos[i].x -= dx * f; pos[i].y -= dy * f; pos[j].x += dx * f; pos[j].y += dy * f; } }
-      for (const l of links) { const a = pos[l.i], b = pos[l.j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, f = (d - gap * 1.45) / d * .05 * cool; a.x += dx * f; a.y += dy * f; b.x -= dx * f; b.y -= dy * f; }
-      for (const p of pos) { p.x += (w / 2 - p.x) * .006; p.y += (H / 2 - p.y) * .01; const mx = Math.max(r + 12, w < 560 ? 62 : 90); p.x = Math.max(mx, Math.min(w - mx, p.x)); p.y = Math.max(r + 14, Math.min(H - r - 48, p.y)); }
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = nodes[i], b = nodes[j], dx = b.x - a.x || .1, dy = b.y - a.y || .1, d = Math.hypot(dx, dy), far = a.r + b.r + (phone ? 70 : n < 25 ? 190 : 120);
+        if (d < far) { const f = (far - d) / d * .07 * cool; a.x -= dx * f; a.y -= dy * f; b.x += dx * f; b.y += dy * f; }
+        // circle and label together must never cover another one
+        const ox = a.hw + b.hw - Math.abs(dx), oy = dy > 0 ? a.down + b.up - dy : b.down + a.up + dy;
+        if (ox > 0 && oy > 0) { if (ox < oy && !phone) { const m = ox / 2 * Math.sign(dx); a.x -= m; b.x += m; } else { const m = oy / 2 * Math.sign(dy); a.y -= m; b.y += m; } }
+      }
+      for (const l of links) { const a = nodes[l.i], b = nodes[l.j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, f = (d - a.r - b.r - (phone ? 50 : n < 25 ? 120 : 80)) / d * .04 * cool * Math.min(2, l.c); a.x += dx * f; a.y += dy * f; b.x -= dx * f; b.y -= dy * f; }
+      for (const p of nodes) { p.x -= p.x * .012 * cool; p.y -= p.y * .02 * cool; p.x = Math.max(p.hw - wide / 2, Math.min(wide / 2 - p.hw, p.x)); }
     }
-    return { pos, links, r };
-  }, [items.map(i => i.id + i.tags.join()).join('|'), w, H]);
-  const near = i => hot == null || hot === i || links.some(l => (l.i === hot && l.j === i) || (l.j === hot && l.i === i));
-  const lines = t => { const max = w < 560 ? 15 : 22, out = ['']; for (const x of t.split(' ')) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.length > 2 ? [out[0], out[1].slice(0, max - 1) + '…'] : out.map(l => l.length > max + 3 ? l.slice(0, max) + '…' : l); };
-  return html`<div className="card" ref=${box}><svg className="sky" viewBox=${`0 0 ${w} ${H}`} height=${H} role="group" aria-label="How your topics connect">
-    ${links.map(l => { const a = pos[l.i], b = pos[l.j], on = hot == null || hot === l.i || hot === l.j; return a && b && html`<g key=${items[l.i]?.id + items[l.j]?.id} className="link" opacity=${on ? 1 : .12}><line x1=${a.x} y1=${a.y} x2=${b.x} y2=${b.y} strokeWidth=${l.tags.length * 1.5}/>${(items.length <= 12 || hot === l.i || hot === l.j) && html`<text x=${(a.x + b.x) / 2} y=${(a.y + b.y) / 2 + 4}>${l.tags.slice(0, 2).join(', ')}</text>`}</g>`; })}
-    ${items.map((it, i) => pos[i] && html`<g key=${it.id} className="star" role="button" tabIndex="0" aria-label=${`${it.title}, mastery ${it.masteryScore}%`} opacity=${near(i) ? 1 : .22} onMouseEnter=${() => setHot(i)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(i)} onBlur=${() => setHot(null)} onClick=${() => go.open(it.id)} onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go.open(it.id); } }}>
-      <${Plate} dish=${it.dish} score=${it.masteryScore} size=${r * 2} x=${pos[i].x - r} y=${pos[i].y - r}/>${(items.length <= 24 || hot === i) && lines(it.title).map((l, n) => html`<text key=${n} x=${pos[i].x} y=${pos[i].y + r + 18 + n * 17}>${l}</text>`)}</g>`)}
-  </svg></div>`;
+    // last sweep, top to bottom: anything still touching an earlier one moves down until it is clear
+    const order = [...nodes].sort((a, b) => a.y - b.y);
+    order.forEach((b, k) => { for (let again = true; again;) { again = false; for (const a of order.slice(0, k)) if (Math.abs(a.x - b.x) < a.hw + b.hw - 1 && b.y - b.up < a.y + a.down - 1 && a.y - a.up < b.y + b.down - 1) { b.y = a.y + a.down + b.up; again = true; } } });
+    const y0 = Math.min(0, ...nodes.map(p => p.y - p.up)), y1 = Math.max(0, ...nodes.map(p => p.y + p.down)), H = Math.max(phone ? 380 : 460, y1 - y0 + 40), lift = (H - (y1 - y0)) / 2 - y0;
+    nodes.forEach(p => { p.x += w / 2; p.y += lift; });
+    return { nodes, links, H };
+  }, [items.map(i => i.id + i.tags.join() + i.masteryScore).join('|'), w]);
+  const on = hover ?? sel, at = nodes.findIndex(x => x.t === on), pick = nodes.find(x => x.t === sel), bare = st.items.filter(i => !i.tags.length);
+  const near = i => at < 0 || i === at || links.some(l => (l.i === at && l.j === i) || (l.j === at && l.i === i));
+  const wire = ({ i, j }) => { const a = nodes[i], b = nodes[j], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, k = ((i + j) % 2 ? 1 : -1) * .12; return `M${a.x} ${a.y}Q${mx - (b.y - a.y) * k} ${my + (b.x - a.x) * k} ${b.x} ${b.y}`; };
+  return html`<div className="card net" ref=${box}>${nodes.length ? html`<svg className="sky" viewBox=${`0 0 ${w} ${H}`} height=${H} role="group" aria-label="The topics you have covered and how they connect">
+    ${links.map(l => { const hot = at >= 0 && (l.i === at || l.j === at); return html`<path key=${nodes[l.i].t + ' ' + nodes[l.j].t} className=${'wire ' + (hot ? 'hot' : '')} d=${wire(l)} strokeWidth=${Math.min(7, .8 + l.c * 1.1)} opacity=${at < 0 || hot ? 1 : .12}/>`; })}
+    ${nodes.map((p, i) => html`<g key=${p.t} className=${'neuron ' + CM.schedule.level(p.score).toLowerCase()} role="button" tabIndex="0" aria-pressed=${sel === p.t} aria-label=${`${p.label}, in ${p.list.length} item${p.list.length > 1 ? 's' : ''}, average mastery ${p.score}%`} opacity=${near(i) ? 1 : .2}
+      onMouseEnter=${() => setHover(p.t)} onMouseLeave=${() => setHover(null)} onFocus=${() => setHover(p.t)} onBlur=${() => setHover(null)} onClick=${() => setSel(sel === p.t ? null : p.t)} onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(sel === p.t ? null : p.t); } }}>
+      <circle className="halo" cx=${p.x} cy=${p.y} r=${p.r + 6}/><circle className="core" cx=${p.x} cy=${p.y} r=${p.r}/>${p.list.length > 1 && p.r > 14 && html`<text className="count" x=${p.x} y=${p.y + 5}>${p.list.length}</text>`}<text x=${p.x} y=${p.y + p.r + p.fs + 5} fontSize=${p.fs}>${p.label}</text></g>`)}
+  </svg>` : html`<p className="p-10 text-center muted">No topics yet. Add tags to what you have saved and they appear here.</p>`}
+  ${pick && html`<div className="border-t border-line p-5 grid gap-3" role="status"><div className="flex items-center justify-between gap-3"><h2>${pick.label}</h2><button className="icon -my-2" aria-label="Close" onClick=${() => setSel(null)}><${Icon} name="X"/></button></div><p className="muted">In ${pick.list.length} thing${pick.list.length > 1 ? 's' : ''} you saved, with ${pick.score}% average mastery.</p><div className="flex flex-wrap gap-2">${pick.list.map(i => html`<button key=${i.id} className="btn small max-w-full" onClick=${() => go.open(i.id)}><${Icon} name=${CM.types[i.type].icon} size=${16}/><span className="truncate">${i.title}</span></button>`)}</div></div>`}</div>
+  <p className="muted">A circle grows each time its topic comes up, and a line means two topics came up together. Green topics are mastered, amber ones grasped and orange ones only skimmed. Select a topic to see where it came from.</p>
+  ${bare.length > 0 && html`<div className="flex flex-wrap items-center gap-3"><p>${bare.length} saved item${bare.length > 1 ? 's have' : ' has'} no topics yet, so ${bare.length > 1 ? 'they are' : 'it is'} missing here.</p>${ai.ready && html`<button className="btn small" disabled=${!!st.busy.alltopics} onClick=${() => CM.jobs.topics(bare.slice(0, 40).map(i => i.id))}><${Busy} on=${!!st.busy.alltopics} icon="Sparkles">Find topics with ${ai.name}<//></button>`}</div>`}`;
 };
 
 const PLAIN = { q: '', type: '', level: '', tag: '', due: false };
@@ -105,7 +126,7 @@ CM.Pantry = ({ go }) => {
       <select id="f-sort" className="field" aria-label="Sort by" value=${sort} onChange=${e => S.savePrefs({ sort: e.target.value })}><option value="due">Due soonest</option><option value="new">Newest</option><option value="weak">Weakest first</option><option value="az">A to Z</option></select></div>
       ${items.length > 0 && html`<div className="flex flex-wrap gap-2"><button className="chip" aria-pressed=${f.due} onClick=${() => up({ due: !f.due })}>Needs review</button>${tags.slice(0, 12).map(([t]) => html`<button key=${t} className="chip mono" aria-pressed=${f.tag === t} onClick=${() => up({ tag: f.tag === t ? '' : t })}>${t}</button>`)}${filtered && html`<button className="btn small bare" onClick=${() => setF(PLAIN)}>Clear filters</button>`}</div>`}</div>
     ${!list.length ? html`<div className="card grid justify-items-center gap-3 p-12 text-center"><${Plate} dish=${3} score=${0} size=${96}/><h2>${items.length ? 'No topics match' : 'Your pantry is empty'}</h2>${items.length ? html`<button className="btn" onClick=${() => setF(PLAIN)}>Clear filters</button>` : html`<button className="btn main" onClick=${() => go.view('table')}>Add your first topic</button>`}</div>`
-      : view === 'sky' ? html`<${Sky} items=${list} go=${go}/><p className="muted">Plates link when topics share a tag. Edit tags inside a topic to draw new connections.</p>`
+      : view === 'sky' ? html`<${Sky} items=${list} go=${go}/>`
       : view === 'table' ? html`<div className="card scroll"><table><thead><tr><th>Topic</th><th className="wide">Type</th><th className="wide">Tags</th><th>Mastery</th><th>Next review</th></tr></thead><tbody>${list.map(i => html`<tr key=${i.id}><td><button className="font-semibold hover:underline underline-offset-3 py-1" onClick=${() => go.open(i.id)}>${i.title}</button></td><td className="wide">${CM.types[i.type].label}</td><td className="wide"><span className="flex flex-wrap gap-1">${i.tags.slice(0, 3).map(t => html`<span key=${t} className="tag">${t}</span>`)}</span></td><td><span className="flex items-center gap-2"><span className="bar w-14 wide"><i style=${{ width: i.masteryScore + '%' }}></i></span><span className="mono">${i.masteryScore}%</span></span></td><td><${Due} item=${i}/></td></tr>`)}</tbody></table></div>`
       : html`<div className="grid-cards">${list.map(i => html`<button key=${i.id} className="card topic" onClick=${() => go.open(i.id)}><span className="flex items-start justify-between"><${Plate} dish=${i.dish} score=${i.masteryScore} size=${104}/><span className="grid gap-2 justify-items-end"><${Due} item=${i}/>${i.sample && html`<span className="pill">Sample</span>`}${i.updates.some(u => !u.read) && html`<span className="pill due">Update</span>`}</span></span>
         <span className="grid gap-1"><h3>${i.title}</h3><span className="muted text-sm flex items-center gap-2"><${Icon} name=${busy[i.id + 'digest'] ? 'LoaderCircle' : CM.types[i.type].icon} className=${busy[i.id + 'digest'] ? 'spin' : ''} size=${16}/><span className="truncate">${busy[i.id + 'digest'] ? 'Digesting' : i.authorOrChannel || CM.types[i.type].label}</span></span></span>

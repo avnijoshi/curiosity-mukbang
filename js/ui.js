@@ -173,6 +173,11 @@ CM.jobs = {
     CM.store.patch(id, i => ({ recommendations: [...i.recommendations, ...r.filter(x => !i.recommendations.some(o => o.title === x.title))] }));
     if (!r.length) CM.store.toast('No new recommendations this time.');
   })(),
+  topics: ids => job('all', 'topics', async () => {
+    const found = await CM.ai.topics(ids.map(CM.store.get).filter(Boolean));
+    found.forEach(f => CM.store.patch(f.id, i => ({ tags: [...i.tags, ...f.tags] })));
+    CM.store.toast(found.length ? `Topics added to ${found.length} item${found.length > 1 ? 's' : ''}` : 'No topics could be worked out from those titles.');
+  })(),
   updates: ids => job('all', 'updates', async () => {
     const items = ids.map(CM.store.get).filter(Boolean), found = await CM.ai.updates(items); let n = 0;
     items.forEach(it => { const u = found[it.id] || []; n += u.length; CM.store.patch(it.id, i => ({ checkedAt: CM.date.today(), updates: [...u, ...i.updates] })); });

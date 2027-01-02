@@ -123,6 +123,16 @@ Reply with JSON only: {"known":true,"title":the exact title,"by":channel, author
   const origin = item => watch(item) ? 'video' : 'web';
   const SUMMARY = 'markdown, 120-220 words, with "## " headings and "- " bullets, on the main takeaways';
   const script = t => `Its transcript, which is your only source:\n<transcript>\n${t.slice(0, 90000)}\n</transcript>`;
+  // Subjects only connect when the same one is used twice, so the ones already in the library go along with the request.
+  const TAGS = 'lowercase subject tags for the topics covered, such as "psychology" or "ai": broad enough to recur, never the name of the work or its author';
+  const known = () => { const t = [...new Set(CM.store.snapshot().items.flatMap(i => i.tags))].slice(0, 80); return t.length ? `Tags already in this library, to reuse whenever they fit: ${JSON.stringify(t)}` : ''; };
+  ai.topics = async items => {
+    const r = await ask(`Tag each item in a personal library with the topics it covers. ${RULES}
+Items: ${JSON.stringify(items.map((i, n) => ({ n, title: i.title, kind: i.type, by: i.authorOrChannel, about: i.summary.slice(0, 300) })))}
+${known()}
+Reply with JSON only: {"items":[{"n":item number,"tags":[3-5 ${TAGS}]}]}. Skip an item if you cannot tell what it is about.`);
+    return S().arr(r?.items).map(x => ({ id: items[x?.n]?.id, tags: S().arr(x?.tags).map(S().tag).filter(Boolean) })).filter(x => x.id && x.tags.length);
+  };
   ai.summarise = async item => {
     const video = watch(item);
     const r = await ask(`Write a fresh summary for a curious person's knowledge library. ${RULES}
@@ -138,8 +148,9 @@ Reply with JSON only: {"known":true,"summary":${SUMMARY}}`, { search: true, vide
 ${RULES}
 Topic: ${about(item)}
 ${fromNotes ? 'Their own notes, which are your only source:\n<notes>\n' + (item.notes.trim() || item.summary).slice(0, 30000) + '\n</notes>' : transcript ? script(transcript) : video ? 'The video is attached. Base everything on what is actually said and shown in it.' : 'If you have only a link, find out what it is by searching. If you cannot tell exactly what the topic is, reply {"known":false}. Do not guess from the link text.'}
+${known()}
 Reply with JSON only:
-{"known":true,"title":str,"by":author or channel,"tags":[3-5 lowercase, reusable subject tags such as "psychology" or "ai"],
+{"known":true,"title":str,"by":author or channel,"tags":[3-5 ${TAGS}],
 "summary":${SUMMARY},
 "keyConcepts":[{"term":str,"gist":one sentence}] (4-6),
 "recommendations":[{"title":str,"type":"book"|"youtube"|"article"|"concept","reason":one sentence on why it is the next step,"url":a link you have verified, or ""}] (3-4),
