@@ -115,6 +115,8 @@ CM.store = (() => {
     for (const r of rows) { try { items.push(CM.shape.item(await CM.crypto.unlock(key, r.body))); } catch { damaged++; } }
     return { items, damaged };
   };
+  // The person's own AI key is encrypted with the vault, and only in memory while it is unlocked.
+  const loadAiKey = async () => { let k = ''; try { if (meta.aiKey) k = (await CM.crypto.unlock(key, meta.aiKey)).k; } catch {} if (!CM.ai.inClaude) CM.ai.useGemini(k); };
   const savePrefs = async patch => {
     set(s => ({ prefs: { ...s.prefs, ...patch } }));
     meta = { ...meta, prefs: state.prefs };
@@ -155,14 +157,19 @@ CM.store = (() => {
           for (const r of await adapter.list()) await moveToSynced.put(r.id, r.body);
           await moveToSynced.saveVault(meta); adapter = moveToSynced; moveToSynced = null; CM.flag.set('synced', '1');
         }
-        set({ ...(await readAll()), phase: 'open', kind: adapter.kind });
+        const all = await readAll(); await loadAiKey();
+        set({ ...all, phase: 'open', kind: adapter.kind });
         return 'ok';
       } catch { key = null; return 'unreachable'; }
     },
-    async lock() { await flush(); key = null; set({ phase: 'locked', items: [], toasts: [], busy: {} }); },
+    async setAiKey(k) {
+      const next = { ...meta }; if (k) next.aiKey = await CM.crypto.lock(key, { k }); else delete next.aiKey;
+      await adapter.saveVault(next); meta = next; CM.ai.useGemini(k);
+    },
+    async lock() { await flush(); key = null; if (!CM.ai.inClaude) CM.ai.useGemini(''); set({ phase: 'locked', items: [], toasts: [], busy: {} }); },
     async changePassword(oldPw, newPw) {
       let k; try { k = await CM.crypto.open(oldPw, meta); } catch { return 'wrong'; }
-      const next = { ...(await CM.crypto.wrap(newPw, k)), prefs: state.prefs };
+      const next = { ...(await CM.crypto.wrap(newPw, k)), prefs: state.prefs, ...(meta.aiKey ? { aiKey: meta.aiKey } : {}) };
       try { await adapter.saveVault(next); meta = next; return 'ok'; } catch { return 'unreachable'; }
     },
     // Picks up changes made on another device when this tab comes back into view.

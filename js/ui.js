@@ -122,23 +122,30 @@ const job = (id, name, fn) => async (...a) => {
 };
 CM.jobs = {
   digest: (id, fromNotes) => job(id, 'digest', async () => {
-    if (!(await CM.ai.whenReady())) return CM.store.toast('Claude is not available here, so fill in the details yourself.', { ms: 7000 });
+    const ready = await CM.ai.whenReady(), who = CM.ai.provider.name;
     let it = CM.store.get(id); if (!it) return;
     if (!fromNotes && it.sourceUrl && /^Untitled /.test(it.title)) { // name it first, so the title shows within seconds
-      const found = await CM.ai.lookup(it);
+      const found = await CM.ai.youtube(it.sourceUrl) || (ready ? await CM.ai.lookup(it) : null);
       if (!CM.store.get(id)) return;
-      if (!found) return CM.store.toast('That link did not turn up in a search. Type its title and Claude will do the rest.', { ms: 9000 });
+      if (!found) return CM.store.toast(ready ? `That link did not turn up. Type its title and ${who} will do the rest.` : 'The title could not be fetched, so type it in yourself.', { ms: 9000 });
       it = CM.store.patch(id, i => ({ title: found.title, authorOrChannel: i.authorOrChannel || found.authorOrChannel }));
     }
+    if (!ready) return CM.store.toast(CM.ai.inClaude ? 'Claude is not available here, so fill in the details yourself.' : 'Title and channel filled in');
     const d = await CM.ai.digest(it, fromNotes);
     if (!CM.store.get(id)) return;
-    if (!d) return CM.store.toast('Claude could not tell what that is. Give it a clearer title or paste some notes, then digest again.', { ms: 9000 });
+    if (!d) return CM.store.toast(`${who} could not tell what that is. Give it a clearer title or write some notes, then try again.`, { ms: 9000 });
     CM.store.patch(id, i => ({
       title: (fromNotes || i.sourceUrl) && !/^Untitled /.test(i.title) ? i.title : d.title, authorOrChannel: i.authorOrChannel || d.authorOrChannel, tags: [...new Set([...i.tags, ...d.tags])],
-      summary: fromNotes || i.summary.trim() ? i.summary : d.summary, keyConcepts: d.keyConcepts.length ? d.keyConcepts : i.keyConcepts,
+      ...(i.summary.trim() ? {} : { summary: d.summary, summaryBy: d.summaryBy }), keyConcepts: [...i.keyConcepts, ...d.keyConcepts.filter(k => !i.keyConcepts.some(o => o.term.toLowerCase() === k.term.toLowerCase()))],
       recommendations: [...i.recommendations, ...d.recommendations.filter(r => !i.recommendations.some(o => o.title === r.title))], questions: [...i.questions, ...d.questions]
     }));
-    CM.store.toast(`"${CM.store.get(id).title}" is digested`);
+    CM.store.toast(fromNotes ? 'Concepts and questions added from your notes' : `"${CM.store.get(id).title}" is digested`);
+  })(),
+  summarise: id => job(id, 'digest', async () => {
+    const d = await CM.ai.summarise(CM.store.get(id)), old = CM.store.get(id); if (!old) return;
+    if (!d) return CM.store.toast(`${CM.ai.provider.name} could not tell what that is. Give it a clearer title, then try again.`, { ms: 9000 });
+    CM.store.patch(id, d);
+    CM.store.toast('New summary written', old.summary.trim() ? { action: 'Undo', run: () => CM.store.patch(id, { summary: old.summary, summaryBy: old.summaryBy }) } : {});
   })(),
   questions: id => job(id, 'questions', async () => {
     const q = await CM.ai.questions(CM.store.get(id)); if (!q.length) throw { code: 'empty' };
@@ -156,7 +163,7 @@ CM.jobs = {
   })()
 };
 CM.fileUpdate = (item, u) => {
-  CM.store.patch(item.id, i => ({ updates: i.updates.map(x => x.id === u.id ? { ...x, read: true } : x), summary: i.summary.trimEnd() + `\n\n**Update, ${CM.date.short(u.date)}:** ${u.headline}. ${u.summary}${u.sourceUrl ? ` [Source](${u.sourceUrl})` : ''}` }));
+  CM.store.patch(item.id, i => ({ updates: i.updates.map(x => x.id === u.id ? { ...x, read: true } : x), notes: (i.notes.trimEnd() + `\n\n**Update, ${CM.date.short(u.date)}:** ${u.headline}. ${u.summary}${u.sourceUrl ? ` [Source](${u.sourceUrl})` : ''}`).trimStart() }));
   CM.store.toast(`Added to your notes on "${item.title}"`);
 };
 }

@@ -6,7 +6,7 @@ const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { cons
 // With no written questions yet, build plain recall ones from the key concepts.
 const fromConcepts = item => {
   const c = item.keyConcepts.filter(k => k.gist);
-  if (!c.length) return item.summary.trim() ? [{ id: 'recall', type: 'short', concept: item.title, prompt: `Without looking at your notes, write down the main points of "${item.title}".`, answer: 'Compare with your notes on this topic.', points: ['The central idea', 'At least two supporting points', 'Why it matters or where it applies'] }] : [];
+  if (!c.length) return (item.summary + item.notes).trim() ? [{ id: 'recall', type: 'short', concept: item.title, prompt: `Without looking at your notes, write down the main points of "${item.title}".`, answer: 'Compare with your notes on this topic.', points: ['The central idea', 'At least two supporting points', 'Why it matters or where it applies'] }] : [];
   return c.slice(0, 5).map((k, i) => {
     if (i % 2 === 0 && c.length >= 4) { const o = shuffle([k, ...shuffle(c.filter(x => x !== k)).slice(0, 3)]); return { id: 'c' + i, type: 'mcq', concept: k.term, prompt: `Which description fits "${k.term}"?`, options: o.map(x => x.gist), answer: o.indexOf(k), why: k.gist }; }
     return { id: 'c' + i, type: 'short', concept: k.term, prompt: `Explain "${k.term}" in your own words, and give an example.`, answer: k.gist, points: ['Captures the core meaning', 'Gives a fitting example'] };
@@ -18,7 +18,7 @@ const pick = (item, n) => { // least-asked first, then alternate choice and open
   while (out.length < n && (m.length || o.length)) { if (m.length) out.push(m.shift()); if (out.length < n && o.length) out.push(o.shift()); }
   return out.map(q => ({ ...q, itemId: item.id }));
 };
-CM.canQuiz = i => i.questions.length > 0 || i.keyConcepts.some(k => k.gist) || !!i.summary.trim();
+CM.canQuiz = i => i.questions.length > 0 || i.keyConcepts.some(k => k.gist) || !!(i.summary + i.notes).trim();
 
 const buildRounds = ({ mode, ids }) => {
   const items = ids.map(CM.store.get).filter(i => i && CM.canQuiz(i));
@@ -49,7 +49,7 @@ const Question = ({ q, item, done, last }) => {
     ${!open && html`<div className="grid gap-2">${q.options.map((o, i) => html`<button key=${i} disabled=${choice != null} onClick=${() => setChoice(i)} className=${'opt ' + (choice != null && i === q.answer ? 'right' : choice === i ? 'wrong' : '')}><kbd>${i + 1}</kbd><span className="flex-1">${o}</span>${choice != null && i === q.answer ? html`<${CM.Icon} name="Check"/>` : choice === i ? html`<${CM.Icon} name="X"/>` : null}</button>`)}</div>
       ${choice != null && html`<div role="status" className="grid gap-1"><p className="font-bold">${choice === q.answer ? 'Correct' : 'Not this time'}</p><p>${q.why}</p></div>`}`}
     ${open && html`<label className="lab"><span>Your answer</span><textarea id="quiz-answer" className="field" rows="6" maxLength="4000" value=${text} readOnly=${!!result} onChange=${e => setText(e.target.value)}></textarea></label>
-      ${!result && html`<div className="flex flex-wrap gap-2">${ai.ready && html`<button className="btn main" disabled=${busy || text.trim().length < 3} onClick=${check}><${CM.Busy} on=${busy} icon="Sparkles">${busy ? 'Reading your answer' : 'Check with Claude'}<//></button>`}<button className=${'btn ' + (ai.ready ? '' : 'main')} disabled=${busy} onClick=${() => setShown(true)}>${text.trim() ? 'Grade it myself' : 'Show the answer'}</button></div>`}
+      ${!result && html`<div className="flex flex-wrap gap-2">${ai.ready && html`<button className="btn main" disabled=${busy || text.trim().length < 3} onClick=${check}><${CM.Busy} on=${busy} icon="Sparkles">${busy ? 'Reading your answer' : 'Check with ' + ai.name}<//></button>`}<button className=${'btn ' + (ai.ready ? '' : 'main')} disabled=${busy} onClick=${() => setShown(true)}>${text.trim() ? 'Grade it myself' : 'Show the answer'}</button></div>`}
       ${graded && html`<div role="status" className="card grid gap-2 p-5"><p className="mono">${graded.score}%</p><p>${graded.feedback}</p></div>`}
       ${result && html`<div className="card grid gap-3 p-5"><div><p className="font-bold">A strong answer</p><p>${q.answer}</p></div>
         ${shown && !graded && html`<fieldset className="grid gap-1 border-0 p-0 m-0"><legend className="font-bold mb-1">Tick what your answer covered</legend>${q.points.map((p, i) => html`<label key=${i} className="flex items-center gap-3 min-h-11"><input type="checkbox" className="size-5 accent-[var(--sage)]" checked=${hits.includes(i)} onChange=${() => setHits(x => x.includes(i) ? x.filter(n => n !== i) : [...x, i])}/><span>${p}</span></label>`)}</fieldset>`}</div>`}`}

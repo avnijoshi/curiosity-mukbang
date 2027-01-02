@@ -47,7 +47,7 @@ Judgement runs on two modes. **System 1** is fast, automatic and always on. **Sy
       ]
     },
     {
-      id: 'sample-blackhole', dish: 0, title: 'How to Understand the Black Hole Image', type: 'youtube', authorOrChannel: 'Veritasium', sourceUrl: 'https://www.youtube.com/watch?v=zUyH3XhpLTo',
+      id: 'sample-blackhole', dish: 0, title: 'How to Understand What Black Holes Look Like', type: 'youtube', authorOrChannel: 'Veritasium', sourceUrl: 'https://www.youtube.com/watch?v=zUyH3XhpLTo',
       tags: ['astrophysics', 'relativity', 'imaging', 'evidence'], createdAt: ago(23),
       summary: `## What the picture shows
 The dark centre is not the event horizon. It is a **shadow** about 2.6 times larger, because gravity bends light that would otherwise have missed the hole.

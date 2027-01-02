@@ -20,7 +20,11 @@ Topics are encrypted with your password (PBKDF2 and AES-GCM) and saved in your b
 
 ## AI features
 
-Digesting topics, writing questions, grading by AI and checking for updates need an AI provider. None is connected here, and those buttons stay hidden. To add one, set `CM.ai.provider` in `js/ai.js`. Never put a secret API key in this repository: everything in it reaches every visitor. Call the AI service through a small server of your own instead.
+Pasting a YouTube link fills in its title and channel with no setup.
+
+Summaries, quiz questions, graded answers and topic updates use Gemini. Each person adds their own key under **Settings > AI help** (get one at https://aistudio.google.com/apikey). The key is encrypted with their password, stays in their browser and is sent only to Google. Never put a key in this repository.
+
+To use another AI service, set `CM.ai.provider` in `js/ai.js`.
 
 To sync through Supabase, Firebase or another service, add a storage adapter in `js/vault.js`.
 

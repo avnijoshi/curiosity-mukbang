@@ -47,7 +47,7 @@ const Palette = ({ close, go }) => {
     if (!q.trim()) return [...acts, ...items.slice(0, 5).map(i => ({ plate: i, text: i.title, note: CM.types[i.type].label, run: () => go.open(i.id) }))];
     const hit = [];
     for (const i of items) {
-      const run = () => go.open(i.id), base = { plate: i, text: i.title, run }, t = CM.fuzzy(q, i.title), g = CM.fuzzy(q, i.tags.join(' ') + ' ' + i.authorOrChannel), k = i.keyConcepts.find(c => CM.fuzzy(q, c.term)), r = i.recommendations.find(c => CM.fuzzy(q, c.title)), n = CM.fuzzy(q, i.summary);
+      const run = () => go.open(i.id), base = { plate: i, text: i.title, run }, t = CM.fuzzy(q, i.title), g = CM.fuzzy(q, i.tags.join(' ') + ' ' + i.authorOrChannel), k = i.keyConcepts.find(c => CM.fuzzy(q, c.term)), r = i.recommendations.find(c => CM.fuzzy(q, c.title)), n = CM.fuzzy(q, i.summary + ' ' + i.notes);
       if (t) hit.push({ ...base, s: t + 20, note: CM.types[i.type].label }); else if (g) hit.push({ ...base, s: g + 10, note: i.tags.join(', ') }); else if (k) hit.push({ ...base, s: 9, note: 'Concept: ' + k.term }); else if (n) hit.push({ ...base, s: 5, note: 'Found in notes' });
       if (r) hit.push({ ...base, icon: 'ArrowUpRight', plate: null, text: r.title, s: 8, note: 'Suggested in ' + i.title });
     }

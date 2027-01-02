@@ -1,22 +1,71 @@
 // AI provider and the prompts built on it.
 //
-// To use Gemini, OpenAI or your own endpoint, replace CM.ai.provider with an object of this shape:
-//   { ready: true, search: true, ask: async (prompt, { search, tier }) => parsedJson }
+// Inside Claude the page uses Claude. Anywhere else it uses Gemini, once the person adds their own key in Settings.
+// To use another service, set CM.ai.provider to an object of this shape:
+//   { name, ready: true, search: true, video: false, ask: async (prompt, { search, video }) => parsedJson }
 window.CM = window.CM || {};
 CM.ai = (() => {
-  const ai = { provider: { ready: false, search: false, ask: async () => { throw { code: 'not_granted' }; } }, listeners: new Set() };
+  const none = { name: 'AI', ready: false, search: false, video: false, ask: async () => { throw { code: 'not_granted' }; } };
+  const ai = { provider: none, listeners: new Set(), inClaude: !!window.claude?.use };
+  const use = p => { ai.provider = p; ai.listeners.forEach(f => f()); };
   const S = () => CM.shape;
   ai.connect = () => (ai.connecting = connect());
   const connect = async () => {
     const sample = window.claude?.use ? await claude.use('sample').catch(() => null) : null;
     if (!sample) return;
     let search = false; try { search = !!(await sample.limits()).webSearch; } catch {}
-    ai.provider = { ready: true, search, ask: (prompt, o = {}) => sample.json(prompt, { modelTier: o.tier || 'default', cache: false, ...(o.search && search ? { webSearch: true } : {}) }) };
-    ai.listeners.forEach(f => f());
+    use({ name: 'Claude', ready: true, search, video: false, ask: (prompt, o = {}) => sample.json(prompt, { modelTier: o.tier || 'default', cache: false, ...(o.search && search ? { webSearch: true } : {}) }) });
+  };
+
+  // Gemini, called straight from the browser. The key only ever goes to Google.
+  const GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/', MODELS = ['gemini-3.8-flash', 'gemini-flash-latest'];
+  const google = async (key, path, body) => {
+    let r;
+    try { r = await fetch(GOOGLE + path, { method: body ? 'POST' : 'GET', headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(240000) }); }
+    catch { throw { code: 'offline' }; }
+    if (r.ok) return r.json();
+    const e = (await r.json().catch(() => ({}))).error || {}, why = JSON.stringify(e.details || '');
+    console.warn('Gemini', r.status, e.status, e.message);
+    throw { code: /API_KEY_INVALID/.test(why) || r.status === 401 || r.status === 403 ? 'bad_key' : r.status === 404 ? 'no_model' : r.status === 429 ? 'rate_limited' : r.status >= 500 ? 'busy' : 'refused' };
+  };
+  const parse = t => { try { return JSON.parse(t); } catch { const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b < a) throw { code: 'bad_answer' }; try { return JSON.parse(t.slice(a, b + 1)); } catch { throw { code: 'bad_answer' }; } } };
+  const gemini = key => {
+    let model = 0;
+    const call = async (prompt, search, video) => {
+      const body = { contents: [{ role: 'user', parts: [...(video ? [{ file_data: { file_uri: 'https://www.youtube.com/watch?v=' + video } }] : []), { text: prompt }] }],
+        ...(search ? { tools: [{ google_search: {} }] } : { generationConfig: { responseMimeType: 'application/json', ...(video ? { mediaResolution: 'MEDIA_RESOLUTION_LOW' } : {}) } }) };
+      for (;;) {
+        try {
+          const r = await google(key, `models/${MODELS[model]}:generateContent`, body);
+          return parse((r.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join(''));
+        } catch (e) { if (e.code === 'no_model' && model < MODELS.length - 1) { model++; continue; } throw e.code === 'refused' && video ? { code: 'no_video' } : e; }
+      }
+    };
+    return { name: 'Gemini', ready: true, search: true, video: true, ask: async (prompt, o = {}) => {
+      try { return await call(prompt, o.search && !o.video, o.video); }
+      catch (e) { // some keys cannot search: carry on without it where the answer does not depend on fresh facts
+        if (!o.search || o.video || o.mustSearch || !['rate_limited', 'refused'].includes(e.code)) throw e;
+        return call(prompt + '\nWeb search is off for this request. Leave every "url" empty, and do not guess at anything you are unsure of.', false);
+      }
+    } };
+  };
+  ai.useGemini = key => use(key ? gemini(key) : none);
+  ai.testKey = key => google(key, 'models?pageSize=1');
+
+  // YouTube gives out a video's title and channel without a key. Claude's hosting blocks the request, so only elsewhere.
+  ai.youtube = async link => {
+    const v = CM.shape.videoId(link); if (!v || ai.inClaude) return null;
+    try {
+      const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + v), { signal: AbortSignal.timeout(12000) });
+      const d = r.ok ? await r.json() : null, title = S().str(d?.title, 300);
+      return title ? { title, authorOrChannel: S().str(d.author_name, 200) } : null;
+    } catch { return null; }
   };
   ai.explain = e => ({
-    not_granted: 'Claude is not allowed on this page yet. Try again and accept the prompt.', rate_limited: 'Claude is busy or you have hit your usage limit. Wait a little, then try again.'
-  }[e?.code] || 'Claude could not finish that. Try again in a moment.');
+    not_granted: 'Claude is not allowed on this page yet. Try again and accept the prompt.', rate_limited: `${ai.provider.name} is busy or you have hit your usage limit. Wait a little, then try again.`,
+    bad_key: 'Google did not accept your Gemini key. Check it in Settings.', offline: 'Gemini could not be reached. Check your connection, then try again.',
+    no_video: 'Gemini could not watch that video. It may be private, unlisted or too long.', no_model: 'This Gemini model is not available to your key.'
+  }[e?.code] || `${ai.provider.name} could not finish that. Try again in a moment.`);
   const ask = (p, o) => ai.provider.ask(p, o);
   // Resolves once the provider is ready, or has turned out not to be available.
   ai.whenReady = async () => { await Promise.race([ai.connecting, new Promise(r => setTimeout(r, 60000))]); return ai.provider.ready; };
@@ -29,39 +78,53 @@ CM.ai = (() => {
 {"type":"eli5","concept":str,"prompt":str,"answer":str,"points":[2-3 str]}
 Test application, transfer and synthesis, not trivia. Put the idea in a new situation. Wrong options must be tempting and about the same length as the right one. Vary the position of the right option.`;
 
-  // Names a link. The page cannot open YouTube itself, so Claude looks the address up with a web search.
+  // Names a link by web search, for links whose title the page cannot fetch by itself.
   ai.lookup = async item => {
     const v = CM.shape.videoId(item.sourceUrl);
     const r = await ask(`Search the web to identify exactly what this link points to. ${RULES}
 Link: ${JSON.stringify(item.sourceUrl)}
 ${v ? `It is a YouTube video with the ID ${JSON.stringify(v)}. Search for the full link and for the ID by itself.` : ''}
 Answer only if a search result ties this exact ${v ? 'video ID' : 'address'} to a title. If none does, or you are unsure, reply {"known":false}. A wrong title is worse than none.
-Reply with JSON only: {"known":true,"title":the exact title,"by":channel, author or publication}`, { search: true });
+Reply with JSON only: {"known":true,"title":the exact title,"by":channel, author or publication}`, { search: true, mustSearch: true });
     const title = r?.known === true && S().str(r.title, 300);
     return title ? { title, authorOrChannel: S().str(r.by, 200) } : null;
   };
   // fromNotes: work only from the person's own notes, and never search the web with them.
+  const watch = item => ai.provider.video ? CM.shape.videoId(item.sourceUrl) : '';
+  const origin = item => watch(item) ? 'video' : 'web';
+  const SUMMARY = 'markdown, 120-220 words, with "## " headings and "- " bullets, on the main takeaways';
+  ai.summarise = async item => {
+    const video = watch(item);
+    const r = await ask(`Write a fresh summary for a curious person's knowledge library. ${RULES}
+Topic: ${about(item)}
+${video ? 'The video is attached. Summarise what is actually said and shown in it.' : 'If you cannot tell exactly what this is, reply {"known":false}.'}
+Reply with JSON only: {"known":true,"summary":${SUMMARY}}`, { search: true, video });
+    const text = r?.known !== false && S().str(r?.summary, 20000);
+    return text ? { summary: text, summaryBy: ai.provider.name + ' ' + origin(item) } : null;
+  };
   ai.digest = async (item, fromNotes) => {
+    const video = fromNotes ? '' : watch(item);
     const r = await ask(`You file things a curious person has read or watched into a personal knowledge library.
 ${RULES}
 Topic: ${about(item)}
-${fromNotes ? 'Their own notes, which are your only source:\n<notes>\n' + item.summary.slice(0, 30000) + '\n</notes>' : 'If you have only a link, find out what it is by searching. If you cannot tell exactly what the topic is, reply {"known":false}. Do not guess from the link text.'}
+${fromNotes ? 'Their own notes, which are your only source:\n<notes>\n' + (item.notes.trim() || item.summary).slice(0, 30000) + '\n</notes>' : video ? 'The video is attached. Base everything on what is actually said and shown in it.' : 'If you have only a link, find out what it is by searching. If you cannot tell exactly what the topic is, reply {"known":false}. Do not guess from the link text.'}
 Reply with JSON only:
 {"known":true,"title":str,"by":author or channel,"tags":[3-5 lowercase, reusable subject tags such as "psychology" or "ai"],
-"summary":markdown, 120-220 words, with "## " headings and "- " bullets, on the main takeaways,
+"summary":${SUMMARY},
 "keyConcepts":[{"term":str,"gist":one sentence}] (4-6),
 "recommendations":[{"title":str,"type":"book"|"youtube"|"article"|"concept","reason":one sentence on why it is the next step,"url":a link you have verified, or ""}] (3-4),
 "questions":[5 questions: 3 mcq, 1 short, 1 eli5]}
-${Q}`, { search: !fromNotes });
+${Q}`, { search: !fromNotes, video });
     if (!r || r.known === false) return null;
     const s = S();
-    return { title: s.str(r.title, 300) || item.title, authorOrChannel: s.str(r.by, 200) || item.authorOrChannel, tags: s.arr(r.tags).map(s.tag).filter(Boolean), summary: s.str(r.summary, 20000), keyConcepts: s.concepts(r.keyConcepts), recommendations: s.recs(r.recommendations), questions: s.questions(r.questions) };
+    return { title: s.str(r.title, 300) || item.title, authorOrChannel: s.str(r.by, 200) || item.authorOrChannel, tags: s.arr(r.tags).map(s.tag).filter(Boolean), summary: s.str(r.summary, 20000), summaryBy: ai.provider.name + ' ' + (fromNotes ? 'notes' : origin(item)), keyConcepts: s.concepts(r.keyConcepts), recommendations: s.recs(r.recommendations), questions: s.questions(r.questions) };
   };
   ai.questions = async item => {
     const r = await ask(`Write 5 new quiz questions (2 mcq, 2 short, 1 eli5) on this topic. ${RULES}
 Topic: ${about(item)}
 Key ideas: ${JSON.stringify(item.keyConcepts)}
-Notes: ${item.summary.slice(0, 12000)}
+Summary: ${item.summary.slice(0, 12000)}
+Their own notes: ${item.notes.slice(0, 12000)}
 Weak spots to press on: ${JSON.stringify([...new Set(item.evaluationHistory.slice(-3).flatMap(e => e.weak))])}
 Do not repeat these: ${JSON.stringify(item.questions.slice(-20).map(q => q.prompt))}
 Reply with JSON only: {"questions":[...]}
@@ -89,7 +152,7 @@ Reply with JSON only: {"recommendations":[{"title":str,"type":"book"|"youtube"|"
   ai.updates = async items => {
     const r = await ask(`Today is ${CM.date.today()}. Search the web for significant developments on each topic below: major research, discoveries, new editions, or serious challenges to the idea. Skip minor or promotional news, and skip a topic if nothing qualifies. Prefer the last 12 months and primary sources. ${RULES}
 Topics: ${JSON.stringify(items.map((i, n) => ({ n, title: i.title, by: i.authorOrChannel, known: i.updates.map(u => u.headline) })))}
-Reply with JSON only: {"updates":[{"n":topic number,"date":"YYYY-MM-DD" when published,"headline":str,"summary":1-2 sentences in your own words,"sourceUrl":the page you found it on}]}. At most 2 per topic. {"updates":[]} is a fine answer.`, { search: true });
+Reply with JSON only: {"updates":[{"n":topic number,"date":"YYYY-MM-DD" when published,"headline":str,"summary":1-2 sentences in your own words,"sourceUrl":the page you found it on}]}. At most 2 per topic. {"updates":[]} is a fine answer.`, { search: true, mustSearch: true });
     const out = {};
     for (const u of S().arr(r?.updates)) {
       const it = items[u?.n], [clean] = S().updates([{ ...u, id: '', read: false }]);

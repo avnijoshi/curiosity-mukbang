@@ -69,7 +69,7 @@ CM.shape = (() => {
     return {
       id: typeof r.id === 'string' && /^[\w-]{1,64}$/.test(r.id) ? r.id : id(),
       title: str(r.title, 300) || 'Untitled topic', type: type(r.type), sourceUrl: url(r.sourceUrl), authorOrChannel: str(r.authorOrChannel, 200),
-      tags: [...new Set(arr(r.tags).map(tag).filter(Boolean))].slice(0, 12), summary: str(r.summary, 60000), keyConcepts: concepts(r.keyConcepts),
+      tags: [...new Set(arr(r.tags).map(tag).filter(Boolean))].slice(0, 12), summary: typeof r.summary === 'string' ? r.summary.slice(0, 60000) : '', summaryBy: str(r.summaryBy, 30), notes: typeof r.notes === 'string' ? r.notes.slice(0, 60000) : '', keyConcepts: concepts(r.keyConcepts),
       recommendations: recs(r.recommendations), updates: updates(r.updates), questions: questions(r.questions),
       masteryScore: Math.round(num(r.masteryScore, 0, 100, 0)), intervalDays: num(r.intervalDays, 0, 3650, 0),
       nextReviewDate: day(r.nextReviewDate, CM.date.add(now, 1)), lastReviewedDate: day(r.lastReviewedDate, ''),
