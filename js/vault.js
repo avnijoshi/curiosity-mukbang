@@ -81,7 +81,7 @@ CM.crypto = (() => {
 
 // The store: all app state plus the actions that change it.
 CM.store = (() => {
-  let state = { phase: 'connecting', items: [], prefs: CM.schedule.defaults, toasts: [], saving: false, busy: {}, kind: '', damaged: 0 };
+  let state = { phase: 'connecting', items: [], prefs: CM.schedule.defaults, toasts: [], saving: false, busy: {}, relay: null, kind: '', damaged: 0 };
   let adapter, meta, key, moveToSynced = null;
   const subs = new Set(), timers = {}, chain = {}, unsaved = new Set();
   const set = patch => { state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }; subs.forEach(f => f()); };
@@ -166,7 +166,7 @@ CM.store = (() => {
       const next = { ...meta }; if (k) next.aiKey = await CM.crypto.lock(key, { k }); else delete next.aiKey;
       await adapter.saveVault(next); meta = next; CM.ai.useGemini(k);
     },
-    async lock() { await flush(); key = null; if (!CM.ai.inClaude) CM.ai.useGemini(''); set({ phase: 'locked', items: [], toasts: [], busy: {} }); },
+    async lock() { state.relay?.cancel(); await flush(); key = null; if (!CM.ai.inClaude) CM.ai.useGemini(''); set({ phase: 'locked', items: [], toasts: [], busy: {} }); },
     async changePassword(oldPw, newPw) {
       let k; try { k = await CM.crypto.open(oldPw, meta); } catch { return 'wrong'; }
       const next = { ...(await CM.crypto.wrap(newPw, k)), prefs: state.prefs, ...(meta.aiKey ? { aiKey: meta.aiKey } : {}) };

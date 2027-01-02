@@ -118,28 +118,45 @@ CM.fuzzy = (q, text) => { // every typed word must appear; a loose in-order matc
 const job = (id, name, fn) => async (...a) => {
   const k = id + name; if (CM.store.snapshot().busy[k]) return;
   CM.store.busy(k, true);
-  try { return await fn(...a); } catch (e) { console.warn(name, e); CM.store.toast(CM.ai.explain(e), { tone: 'bad', ms: 7000 }); } finally { CM.store.busy(k, false); }
+  try { return await fn(...a); }
+  catch (e) {
+    if (e?.code === 'cancelled') return;
+    console.warn(name, e);
+    const again = job(id, name, fn), limit = e?.code === 'rate_limited' && CM.ai.provider.name === 'Gemini'; let act;
+    if (limit) { CM.ai.setAside(); act = { action: 'Use Claude', run: () => again(...a) }; }
+    else if (e?.code === 'no_search') act = { action: 'Use Claude', run: () => CM.ai.once(() => again(...a)) };
+    CM.store.toast(CM.ai.explain(e), { tone: 'bad', ms: act ? 15000 : 7000, ...act });
+  } finally { CM.store.busy(k, false); }
 };
 CM.jobs = {
-  digest: (id, fromNotes) => job(id, 'digest', async () => {
+  // Free lookups that need no AI: YouTube for a video's title, Wikipedia for books and ideas.
+  details: id => job(id, 'digest', async () => {
+    const it = CM.store.get(id), blank = /^Untitled /.test(it.title), yt = blank && await CM.ai.youtube(it.sourceUrl), wiki = !blank && !it.summary.trim() && await CM.ai.wikipedia(it);
+    if (!CM.store.get(id)) return;
+    if (yt) { CM.store.patch(id, i => ({ title: yt.title, authorOrChannel: i.authorOrChannel || yt.authorOrChannel })); CM.store.toast('Title and channel filled in'); }
+    else if (wiki) { CM.store.patch(id, i => i.summary.trim() ? {} : wiki); CM.store.toast('Summary filled in from Wikipedia'); }
+    else if (blank && CM.shape.videoId(it.sourceUrl)) CM.store.toast('YouTube did not return a title, so type it in yourself.', { ms: 8000 });
+  })(),
+  digest: (id, fromNotes, transcript) => job(id, 'digest', async () => {
     const ready = await CM.ai.whenReady(), who = CM.ai.provider.name;
     let it = CM.store.get(id); if (!it) return;
     if (!fromNotes && it.sourceUrl && /^Untitled /.test(it.title)) { // name it first, so the title shows within seconds
-      const found = await CM.ai.youtube(it.sourceUrl) || (ready ? await CM.ai.lookup(it) : null);
+      const found = await CM.ai.youtube(it.sourceUrl) || (ready && !CM.ai.provider.manual ? await CM.ai.lookup(it) : null);
       if (!CM.store.get(id)) return;
-      if (!found) return CM.store.toast(ready ? `That link did not turn up. Type its title and ${who} will do the rest.` : 'The title could not be fetched, so type it in yourself.', { ms: 9000 });
-      it = CM.store.patch(id, i => ({ title: found.title, authorOrChannel: i.authorOrChannel || found.authorOrChannel }));
+      if (!found && !CM.ai.provider.manual) return CM.store.toast(ready ? `That link did not turn up. Type its title and ${who} will do the rest.` : 'The title could not be fetched, so type it in yourself.', { ms: 9000 });
+      if (found) it = CM.store.patch(id, i => ({ title: found.title, authorOrChannel: i.authorOrChannel || found.authorOrChannel }));
     }
     if (!ready) return CM.store.toast(CM.ai.inClaude ? 'Claude is not available here, so fill in the details yourself.' : 'Title and channel filled in');
-    const d = await CM.ai.digest(it, fromNotes);
-    if (!CM.store.get(id)) return;
+    const d = await CM.ai.digest(it, fromNotes, transcript), old = CM.store.get(id);
+    if (!old) return;
+    const swap = d?.summary && old.summary.trim() && !fromNotes && (transcript || old.summaryBy === 'Wikipedia');
     if (!d) return CM.store.toast(`${who} could not tell what that is. Give it a clearer title or write some notes, then try again.`, { ms: 9000 });
     CM.store.patch(id, i => ({
       title: (fromNotes || i.sourceUrl) && !/^Untitled /.test(i.title) ? i.title : d.title, authorOrChannel: i.authorOrChannel || d.authorOrChannel, tags: [...new Set([...i.tags, ...d.tags])],
-      ...(i.summary.trim() ? {} : { summary: d.summary, summaryBy: d.summaryBy }), keyConcepts: [...i.keyConcepts, ...d.keyConcepts.filter(k => !i.keyConcepts.some(o => o.term.toLowerCase() === k.term.toLowerCase()))],
+      ...(i.summary.trim() && !swap ? {} : { summary: d.summary, summaryBy: d.summaryBy }), keyConcepts: [...i.keyConcepts, ...d.keyConcepts.filter(k => !i.keyConcepts.some(o => o.term.toLowerCase() === k.term.toLowerCase()))],
       recommendations: [...i.recommendations, ...d.recommendations.filter(r => !i.recommendations.some(o => o.title === r.title))], questions: [...i.questions, ...d.questions]
     }));
-    CM.store.toast(fromNotes ? 'Concepts and questions added from your notes' : `"${CM.store.get(id).title}" is digested`);
+    CM.store.toast(fromNotes ? 'Concepts and questions added from your notes' : `"${CM.store.get(id).title}" is digested`, swap ? { action: 'Undo summary', run: () => CM.store.patch(id, { summary: old.summary, summaryBy: old.summaryBy }) } : {});
   })(),
   summarise: id => job(id, 'digest', async () => {
     const d = await CM.ai.summarise(CM.store.get(id)), old = CM.store.get(id); if (!old) return;

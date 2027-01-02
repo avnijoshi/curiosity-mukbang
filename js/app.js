@@ -84,8 +84,20 @@ const Shell = () => {
     ${quiz && html`<${CM.Quiz} key=${quiz.key} session=${quiz} close=${() => setQuiz(null)}/>`}${pal && html`<${Palette} go=${go} close=${() => setPal(false)}/>`}</div>`;
 };
 
+// Carries one request to the person's own Claude chat and back. It takes the reply as soon as a readable one is pasted.
+const Relay = ({ relay }) => {
+  const [text, setText] = useState(''), [err, setErr] = useState(''), [copied, setCopied] = useState(''), box = useRef(), src = useRef(), ref = CM.useDialog(relay.cancel);
+  const copy = () => { const ok = () => setCopied('yes'), no = () => { src.current.hidden = false; src.current.select(); setCopied(document.execCommand('copy') ? 'yes' : 'no'); }; try { navigator.clipboard.writeText(relay.prompt).then(ok, no); } catch { no(); } setTimeout(() => box.current?.focus(), 200); };
+  const read = (v, tell) => { setText(v); setErr(''); if (!v.trim()) return; try { const d = CM.ai.parse(v); if (d && typeof d === 'object') return relay.done(d); } catch {} if (tell) setErr(v.includes('Put the whole JSON reply') ? "That is the request, not Claude's reply. Paste it into Claude first, then copy what comes back." : 'That reply could not be read. Copy the whole code block from Claude, from the first { to the last }.'); };
+  return html`<div><div className="veil top"></div><div ref=${ref} role="dialog" aria-modal="true" aria-label="Ask Claude" tabIndex="-1" className="modal top"><div className="grid gap-5 p-6">
+    <div className="flex items-start justify-between gap-3"><h2>Ask your Claude chat</h2><button className="icon -mt-2 -mr-2" aria-label="Cancel" onClick=${relay.cancel}><${Icon} name="X" size=${22}/></button></div>
+    <div className="grid gap-2 justify-items-start"><p>First, copy the request and paste it into a new Claude chat.</p><div className="flex flex-wrap gap-2"><a data-first className="btn main no-underline" href="https://claude.ai/new" target="_blank" rel="noreferrer" onClick=${copy}><${Icon} name="Copy"/>Copy and open Claude</a><button className="btn" onClick=${copy}>${copied === 'yes' ? 'Copied' : 'Only copy'}</button></div>${copied === 'no' && html`<p className="text-(--terra-ink)">Your browser blocked copying. Select the text below and copy it yourself.</p>`}<textarea ref=${src} hidden readOnly className="field mono" rows="5" aria-label="The request" value=${relay.prompt}></textarea></div>
+    <label className="lab"><span>Then paste Claude's reply here</span><textarea id="relay-reply" ref=${box} className="field mono" rows="6" value=${text} onChange=${e => read(e.target.value, e.nativeEvent.inputType === 'insertFromPaste')}></textarea></label>
+    ${err && html`<p role="alert" className="font-semibold text-(--terra-ink)">${err}</p>`}
+    <div className="flex flex-wrap justify-end gap-2"><button className="btn" onClick=${relay.cancel}>Cancel</button><button className="btn" disabled=${!text.trim()} onClick=${() => read(text, true)}>Use this reply</button></div></div></div></div>`;
+};
 const Toasts = () => { const { toasts } = CM.useStore(); return html`<div className="toasts" role="status" aria-live="polite"><${CM.AnimatePresence}>${toasts.map(t => html`<${CM.motion.div} key=${t.id} layout className="toast" initial=${{ opacity: 0, y: 14 }} animate=${{ opacity: 1, y: 0 }} exit=${{ opacity: 0 }}><${Icon} name=${t.tone === 'bad' ? 'CircleAlert' : 'Check'}/><span className="flex-1">${t.text}</span>${t.action && html`<button onClick=${() => { t.run(); S.dismiss(t.id); }}>${t.action}</button>`}<//>`)}<//></div>`; };
-const App = () => { const { phase } = CM.useStore(); return html`<${Motion.MotionConfig} reducedMotion="user">${phase === 'open' ? html`<${Shell}/>` : html`<${Gate} key=${phase === 'connecting' ? 'c' : 'g'} phase=${phase}/>`}<${Toasts}/><//>`; };
+const App = () => { const { phase, relay } = CM.useStore(); return html`<${Motion.MotionConfig} reducedMotion="user">${phase === 'open' ? html`<${Shell}/>` : html`<${Gate} key=${phase === 'connecting' ? 'c' : 'g'} phase=${phase}/>`}${phase === 'open' && relay && html`<${Relay} key=${relay.id} relay=${relay}/>`}<${Toasts}/><//>`; };
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
 S.connect(); CM.ai.connect();
 }

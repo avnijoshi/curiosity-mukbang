@@ -20,9 +20,13 @@ Topics are encrypted with your password (PBKDF2 and AES-GCM) and saved in your b
 
 ## AI features
 
-Pasting a YouTube link fills in its title and channel with no setup.
+None of these need a key:
 
-Summaries, quiz questions, graded answers and topic updates use Gemini. Each person adds their own key under **Settings > AI help** (get one at https://aistudio.google.com/apikey). The key is encrypted with their password, stays in their browser and is sent only to Google. Never put a key in this repository.
+- A YouTube link fills in its title and channel. Books and ideas get a summary from Wikipedia when a page matches.
+- Summaries, questions, grading, suggestions and updates run in your own Claude chat. The app copies the request, you paste the reply back, and it fills in the rest. Other AI chats work too.
+- For videos, paste the YouTube transcript to get a summary of what is really said.
+
+To skip the copying, a person can add their own Gemini key under **Settings > AI help**. It is encrypted with their password, stays in their browser and is sent only to Google. When Gemini's free limit runs out, the app offers the Claude chat instead. Never put a key in this repository.
 
 To use another AI service, set `CM.ai.provider` in `js/ai.js`.
 

@@ -41,7 +41,7 @@ const Question = ({ q, item, done, last }) => {
   }, [choice]);
   const check = async () => {
     setBusy(true);
-    try { setGraded(await CM.ai.grade(q, text, item)); } catch (e) { CM.store.toast(CM.ai.explain(e) + ' You can grade this one yourself.', { tone: 'bad', ms: 7000 }); setShown(true); }
+    try { setGraded(await CM.ai.grade(q, text, item)); } catch (e) { if (e?.code === 'cancelled') return setBusy(false); if (e?.code === 'rate_limited' && ai.name === 'Gemini') { CM.ai.setAside(); CM.store.toast(CM.ai.explain(e), { ms: 9000 }); return setBusy(false); } CM.store.toast(CM.ai.explain(e) + ' You can grade this one yourself.', { tone: 'bad', ms: 7000 }); setShown(true); }
     setBusy(false);
   };
   return html`<div className="grid gap-6">
@@ -49,7 +49,7 @@ const Question = ({ q, item, done, last }) => {
     ${!open && html`<div className="grid gap-2">${q.options.map((o, i) => html`<button key=${i} disabled=${choice != null} onClick=${() => setChoice(i)} className=${'opt ' + (choice != null && i === q.answer ? 'right' : choice === i ? 'wrong' : '')}><kbd>${i + 1}</kbd><span className="flex-1">${o}</span>${choice != null && i === q.answer ? html`<${CM.Icon} name="Check"/>` : choice === i ? html`<${CM.Icon} name="X"/>` : null}</button>`)}</div>
       ${choice != null && html`<div role="status" className="grid gap-1"><p className="font-bold">${choice === q.answer ? 'Correct' : 'Not this time'}</p><p>${q.why}</p></div>`}`}
     ${open && html`<label className="lab"><span>Your answer</span><textarea id="quiz-answer" className="field" rows="6" maxLength="4000" value=${text} readOnly=${!!result} onChange=${e => setText(e.target.value)}></textarea></label>
-      ${!result && html`<div className="flex flex-wrap gap-2">${ai.ready && html`<button className="btn main" disabled=${busy || text.trim().length < 3} onClick=${check}><${CM.Busy} on=${busy} icon="Sparkles">${busy ? 'Reading your answer' : 'Check with ' + ai.name}<//></button>`}<button className=${'btn ' + (ai.ready ? '' : 'main')} disabled=${busy} onClick=${() => setShown(true)}>${text.trim() ? 'Grade it myself' : 'Show the answer'}</button></div>`}
+      ${!result && html`<div className="flex flex-wrap gap-2">${ai.ready && html`<button className=${'btn ' + (ai.manual ? '' : 'main')} disabled=${busy || text.trim().length < 3} onClick=${check}><${CM.Busy} on=${busy} icon="Sparkles">${busy ? 'Reading your answer' : 'Check with ' + ai.name}<//></button>`}<button className=${'btn ' + (ai.ready && !ai.manual ? '' : 'main')} disabled=${busy} onClick=${() => setShown(true)}>${text.trim() ? 'Grade it myself' : 'Show the answer'}</button></div>`}
       ${graded && html`<div role="status" className="card grid gap-2 p-5"><p className="mono">${graded.score}%</p><p>${graded.feedback}</p></div>`}
       ${result && html`<div className="card grid gap-3 p-5"><div><p className="font-bold">A strong answer</p><p>${q.answer}</p></div>
         ${shown && !graded && html`<fieldset className="grid gap-1 border-0 p-0 m-0"><legend className="font-bold mb-1">Tick what your answer covered</legend>${q.points.map((p, i) => html`<label key=${i} className="flex items-center gap-3 min-h-11"><input type="checkbox" className="size-5 accent-[var(--sage)]" checked=${hits.includes(i)} onChange=${() => setHits(x => x.includes(i) ? x.filter(n => n !== i) : [...x, i])}/><span>${p}</span></label>`)}</fieldset>`}</div>`}`}
