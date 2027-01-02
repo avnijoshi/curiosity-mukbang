@@ -142,6 +142,29 @@ Reply with JSON only: {"known":true,"summary":${SUMMARY}}`, { search: true, vide
     const text = r?.known !== false && S().str(r?.summary, 20000);
     return text ? { summary: text, summaryBy: ai.provider.name + ' ' + origin(item) } : null;
   };
+  const tidy = (r, item, summaryBy) => {
+    if (!r || r.known === false) return null;
+    const s = S();
+    return { title: s.str(r.title, 300) || item.title, authorOrChannel: s.str(r.by, 200) || item.authorOrChannel, tags: s.arr(r.tags).map(s.tag).filter(Boolean), summary: s.str(r.summary, 20000), summaryBy, keyConcepts: s.concepts(r.keyConcepts), recommendations: s.recs(r.recommendations), questions: s.questions(r.questions) };
+  };
+  const freshUpdates = (list, item) => { const out = []; for (const u of S().arr(list)) { const [c] = S().updates([{ ...u, id: '', read: false }]); if (c?.sourceUrl && c.date <= CM.date.today() && ![...item.updates, ...out].some(k => k.sourceUrl === c.sourceUrl || k.headline === c.headline)) out.push(c); } return out; };
+  // Everything for several items in one request, so copying and pasting once is enough.
+  ai.digestMany = async items => {
+    const r = await ask(`You file things a curious person has read or watched into a personal knowledge library. Do all ${items.length} item${items.length > 1 ? 's' : ''} below. ${RULES}
+Today is ${CM.date.today()}. Search the web to identify each one and to find updates.
+Items: ${JSON.stringify(items.map((i, n) => ({ n, title: /^Untitled /.test(i.title) ? '' : i.title, kind: i.type, by: i.authorOrChannel, link: i.sourceUrl })))}
+${known()}
+Reply with JSON only: {"items":[one object per item]}, each object being:
+{"n":item number,"known":true, or false if you cannot tell exactly what it is,"title":str,"by":author or channel,"tags":[3-5 ${TAGS}],
+"summary":${SUMMARY},
+"keyConcepts":[{"term":str,"gist":one sentence}] (4-6),
+"recommendations":[{"title":str,"type":"book"|"youtube"|"article"|"concept","reason":one sentence on why it is the next step,"url":a link you have verified, or ""}] (3-4),
+"updates":[{"date":"YYYY-MM-DD" when published,"headline":str,"summary":1-2 sentences,"sourceUrl":the page you found it on}] (at most 2 major recent developments on the topic, or []),
+"questions":[5 questions: 3 mcq, 1 short, 1 eli5]}
+${Q}`, { search: true });
+    const list = Array.isArray(r) ? r : Array.isArray(r?.items) ? r.items : r?.summary ? [{ n: 0, ...r }] : []; // a lone item may come back unwrapped
+    return list.map(x => { const item = items[x?.n], d = item && tidy(x, item, ai.provider.name + ' web'); return d && { ...d, id: item.id, updates: freshUpdates(x.updates, item) }; }).filter(Boolean);
+  };
   ai.digest = async (item, fromNotes, transcript) => {
     const video = fromNotes || transcript ? '' : watch(item);
     const r = await ask(`You file things a curious person has read or watched into a personal knowledge library.
@@ -156,9 +179,7 @@ Reply with JSON only:
 "recommendations":[{"title":str,"type":"book"|"youtube"|"article"|"concept","reason":one sentence on why it is the next step,"url":a link you have verified, or ""}] (3-4),
 "questions":[5 questions: 3 mcq, 1 short, 1 eli5]}
 ${Q}`, { search: !fromNotes && !transcript, video });
-    if (!r || r.known === false) return null;
-    const s = S();
-    return { title: s.str(r.title, 300) || item.title, authorOrChannel: s.str(r.by, 200) || item.authorOrChannel, tags: s.arr(r.tags).map(s.tag).filter(Boolean), summary: s.str(r.summary, 20000), summaryBy: ai.provider.name + ' ' + (fromNotes ? 'notes' : transcript ? 'transcript' : origin(item)), keyConcepts: s.concepts(r.keyConcepts), recommendations: s.recs(r.recommendations), questions: s.questions(r.questions) };
+    return tidy(r, item, ai.provider.name + ' ' + (fromNotes ? 'notes' : transcript ? 'transcript' : origin(item)));
   };
   ai.questions = async item => {
     const r = await ask(`Write 5 new quiz questions (2 mcq, 2 short, 1 eli5) on this topic. ${RULES}
@@ -195,10 +216,7 @@ Reply with JSON only: {"recommendations":[{"title":str,"type":"book"|"youtube"|"
 Topics: ${JSON.stringify(items.map((i, n) => ({ n, title: i.title, by: i.authorOrChannel, known: i.updates.map(u => u.headline) })))}
 Reply with JSON only: {"updates":[{"n":topic number,"date":"YYYY-MM-DD" when published,"headline":str,"summary":1-2 sentences in your own words,"sourceUrl":the page you found it on}]}. At most 2 per topic. {"updates":[]} is a fine answer.`, { search: true, mustSearch: true });
     const out = {};
-    for (const u of S().arr(r?.updates)) {
-      const it = items[u?.n], [clean] = S().updates([{ ...u, id: '', read: false }]);
-      if (it && clean?.sourceUrl && clean.date <= CM.date.today() && ![...it.updates, ...(out[it.id] || [])].some(k => k.sourceUrl === clean.sourceUrl || k.headline === clean.headline)) (out[it.id] ||= []).push(clean);
-    }
+    items.forEach((it, n) => { const u = freshUpdates(S().arr(r?.updates).filter(x => x?.n === n), it); if (u.length) out[it.id] = u; });
     return out;
   };
   return ai;

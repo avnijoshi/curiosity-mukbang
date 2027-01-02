@@ -81,7 +81,7 @@ CM.crypto = (() => {
 
 // The store: all app state plus the actions that change it.
 CM.store = (() => {
-  let state = { phase: 'connecting', items: [], prefs: CM.schedule.defaults, toasts: [], saving: false, busy: {}, relay: null, kind: '', damaged: 0 };
+  let state = { phase: 'connecting', items: [], prefs: CM.schedule.defaults, toasts: [], saving: false, busy: {}, relay: null, auto: { left: 0, checking: 0, paused: '' }, kind: '', damaged: 0 };
   let adapter, meta, key, moveToSynced = null;
   const subs = new Set(), timers = {}, chain = {}, unsaved = new Set();
   const set = patch => { state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }; subs.forEach(f => f()); };
@@ -139,7 +139,7 @@ CM.store = (() => {
     },
     async create(password, withSamples) {
       key = await CM.crypto.fresh();
-      meta = { ...(await CM.crypto.wrap(password, key)), prefs: CM.schedule.defaults };
+      meta = { ...(await CM.crypto.wrap(password, key)), prefs: { ...CM.schedule.defaults, weekly: true } };
       try { await adapter.saveVault(meta); }
       catch (e) { // someone who can view but not save: keep the vault on this device
         if (adapter.kind !== 'claude' || e?.code !== 'invalid_argument') { key = null; throw e; }
@@ -147,8 +147,9 @@ CM.store = (() => {
       }
       if (adapter.kind === 'claude') CM.flag.set('synced', '1');
       const items = withSamples ? CM.sampleTopics(CM.date.today(), CM.date.add).map(CM.shape.item) : [];
-      set({ phase: 'open', items, kind: adapter.kind, prefs: CM.schedule.defaults, damaged: 0 });
+      set({ phase: 'open', items, kind: adapter.kind, prefs: meta.prefs, damaged: 0 });
       items.forEach(i => persist(i.id, 0));
+      CM.auto.kick();
     },
     async unlock(password) {
       try { key = await CM.crypto.open(password, meta); } catch { return 'wrong'; }
@@ -159,6 +160,11 @@ CM.store = (() => {
         }
         const all = await readAll(); await loadAiKey();
         set({ ...all, phase: 'open', kind: adapter.kind });
+        if (!state.prefs.weekly) { // once: reviews used to come back after a day or two; move those to at least a week
+          state.items.filter(i => !i.sample && i.intervalDays < CM.schedule.FIRST).forEach(i => { const d = CM.date.add(i.lastReviewedDate || i.createdAt, CM.schedule.FIRST); api.patch(i.id, { intervalDays: CM.schedule.FIRST, ...(d > i.nextReviewDate ? { nextReviewDate: d } : {}) }); });
+          savePrefs({ weekly: true, ...(state.prefs.ladder.join() === '1,3,7,21,60' ? { ladder: CM.schedule.defaults.ladder } : {}) });
+        }
+        CM.auto.kick();
         return 'ok';
       } catch { key = null; return 'unreachable'; }
     },

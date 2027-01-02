@@ -12,7 +12,8 @@ CM.date = {
 
 CM.schedule = {
   ratings: ['forgot', 'hard', 'good', 'easy'],
-  defaults: { scheduler: 'sm2', ladder: [1, 3, 7, 21, 60] },
+  FIRST: 7, // days before anything new, or forgotten, comes back
+  defaults: { scheduler: 'sm2', ladder: [7, 14, 30, 60, 120] },
   // Returns the fields that change after a review. Used for the button previews too.
   next(item, rating, prefs) {
     const p = { ...CM.schedule.defaults, ...prefs };
@@ -27,13 +28,13 @@ CM.schedule = {
       // SM-2: quality 1, 3, 4, 5. A lapse restarts the interval but keeps a reduced ease.
       const q = { forgot: 1, hard: 3, good: 4, easy: 5 }[rating];
       ease = Math.max(1.3, ease + 0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
-      if (rating === 'forgot') { reps = 0; days = 1; }
+      if (rating === 'forgot') { reps = 0; days = CM.schedule.FIRST; }
       else {
         const i = Math.max(1, intervalDays);
-        if (reps === 0) days = { hard: 1, good: 2, easy: 4 }[rating];
-        else if (reps === 1) days = { hard: 3, good: 6, easy: 8 }[rating];
+        if (reps === 0) days = { hard: 7, good: 14, easy: 21 }[rating];
+        else if (reps === 1) days = { hard: 14, good: 30, easy: 45 }[rating];
         else days = { hard: Math.max(i + 1, Math.round(i * 1.2)), good: Math.max(i + 2, Math.round(i * ease)), easy: Math.max(i + 3, Math.round(i * ease * 1.3)) }[rating];
-        days = Math.min(days, 730);
+        days = Math.max(CM.schedule.FIRST, Math.min(days, 730));
         reps++;
       }
     }
@@ -72,11 +73,11 @@ CM.shape = (() => {
       tags: [...new Set(arr(r.tags).map(tag).filter(Boolean))].slice(0, 12), summary: typeof r.summary === 'string' ? r.summary.slice(0, 60000) : '', summaryBy: str(r.summaryBy, 30), notes: typeof r.notes === 'string' ? r.notes.slice(0, 60000) : '', keyConcepts: concepts(r.keyConcepts),
       recommendations: recs(r.recommendations), updates: updates(r.updates), questions: questions(r.questions),
       masteryScore: Math.round(num(r.masteryScore, 0, 100, 0)), intervalDays: num(r.intervalDays, 0, 3650, 0),
-      nextReviewDate: day(r.nextReviewDate, CM.date.add(now, 1)), lastReviewedDate: day(r.lastReviewedDate, ''),
+      nextReviewDate: day(r.nextReviewDate, CM.date.add(now, CM.schedule.FIRST)), lastReviewedDate: day(r.lastReviewedDate, ''),
       evaluationHistory: arr(r.evaluationHistory).map(e => ({ date: day(e?.date, now), score: Math.round(num(e?.score, 0, 100, 0)), mode: str(e?.mode, 20) || 'review', count: num(e?.count, 0, 99, 0), weak: arr(e?.weak).map(w => str(w, 120)).filter(Boolean) })).slice(-60),
       reps: num(r.reps, 0, 999, 0), ease: num(r.ease, 1.3, 5, 2.5), step: num(r.step, 0, 20, 0),
       dish: Math.round(num(r.dish, 0, 5, Math.floor(Math.random() * 6))), createdAt: day(r.createdAt, now), checkedAt: day(r.checkedAt, ''),
-      sample: !!r.sample, updatedAt: num(r.updatedAt, 0, 1e15, Date.now())
+      sample: !!r.sample, filled: !!r.filled, tries: num(r.tries, 0, 99, 0), updatedAt: num(r.updatedAt, 0, 1e15, Date.now())
     };
   };
   // Works out type, title and author from whatever was dropped in the add bar.

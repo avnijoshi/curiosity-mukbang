@@ -128,6 +128,18 @@ const job = (id, name, fn) => async (...a) => {
     CM.store.toast(CM.ai.explain(e), { tone: 'bad', ms: act ? 15000 : 7000, ...act });
   } finally { CM.store.busy(k, false); }
 };
+// Merges what the AI wrote into an item without touching the person's own words. Says whether a summary was replaced.
+const apply = (id, d, fromNotes, transcript) => {
+  const old = CM.store.get(id); if (!old) return false;
+  const swap = !!(d.summary && old.summary.trim() && !fromNotes && (transcript || old.summaryBy === 'Wikipedia'));
+  CM.store.patch(id, i => ({
+    title: (fromNotes || i.sourceUrl) && !/^Untitled /.test(i.title) ? i.title : d.title, authorOrChannel: i.authorOrChannel || d.authorOrChannel, tags: [...new Set([...i.tags, ...d.tags])],
+    ...(i.summary.trim() && !swap ? {} : { summary: d.summary, summaryBy: d.summaryBy }), keyConcepts: [...i.keyConcepts, ...d.keyConcepts.filter(k => !i.keyConcepts.some(o => o.term.toLowerCase() === k.term.toLowerCase()))],
+    recommendations: [...i.recommendations, ...d.recommendations.filter(r => !i.recommendations.some(o => o.title === r.title))], questions: [...i.questions, ...d.questions],
+    ...(d.updates ? { updates: [...d.updates, ...i.updates], checkedAt: CM.date.today() } : {}), ...(fromNotes ? {} : { filled: true })
+  }));
+  return swap;
+};
 CM.jobs = {
   // Free lookups that need no AI: YouTube for a video's title, Wikipedia for books and ideas.
   details: id => job(id, 'digest', async () => {
@@ -147,16 +159,16 @@ CM.jobs = {
       if (found) it = CM.store.patch(id, i => ({ title: found.title, authorOrChannel: i.authorOrChannel || found.authorOrChannel }));
     }
     if (!ready) return CM.store.toast(CM.ai.inClaude ? 'Claude is not available here, so fill in the details yourself.' : 'Title and channel filled in');
-    const d = await CM.ai.digest(it, fromNotes, transcript), old = CM.store.get(id);
+    const d = CM.ai.provider.manual && !fromNotes && !transcript ? (await CM.ai.digestMany([it]))[0] : await CM.ai.digest(it, fromNotes, transcript), old = CM.store.get(id);
     if (!old) return;
-    const swap = d?.summary && old.summary.trim() && !fromNotes && (transcript || old.summaryBy === 'Wikipedia');
     if (!d) return CM.store.toast(`${who} could not tell what that is. Give it a clearer title or write some notes, then try again.`, { ms: 9000 });
-    CM.store.patch(id, i => ({
-      title: (fromNotes || i.sourceUrl) && !/^Untitled /.test(i.title) ? i.title : d.title, authorOrChannel: i.authorOrChannel || d.authorOrChannel, tags: [...new Set([...i.tags, ...d.tags])],
-      ...(i.summary.trim() && !swap ? {} : { summary: d.summary, summaryBy: d.summaryBy }), keyConcepts: [...i.keyConcepts, ...d.keyConcepts.filter(k => !i.keyConcepts.some(o => o.term.toLowerCase() === k.term.toLowerCase()))],
-      recommendations: [...i.recommendations, ...d.recommendations.filter(r => !i.recommendations.some(o => o.title === r.title))], questions: [...i.questions, ...d.questions]
-    }));
+    const swap = apply(id, d, fromNotes, transcript);
     CM.store.toast(fromNotes ? 'Concepts and questions added from your notes' : `"${CM.store.get(id).title}" is digested`, swap ? { action: 'Undo summary', run: () => CM.store.patch(id, { summary: old.summary, summaryBy: old.summaryBy }) } : {});
+  })(),
+  fill: ids => job('all', 'fill', async () => {
+    const found = await CM.ai.digestMany(ids.map(CM.store.get).filter(Boolean));
+    found.forEach(d => apply(d.id, d));
+    CM.store.toast(found.length ? `Filled in ${found.length} item${found.length > 1 ? 's' : ''}` : 'None of those could be identified. Check their titles.');
   })(),
   summarise: id => job(id, 'digest', async () => {
     const d = await CM.ai.summarise(CM.store.get(id)), old = CM.store.get(id); if (!old) return;
@@ -184,6 +196,53 @@ CM.jobs = {
     CM.store.toast(n ? `${n} new update${n > 1 ? 's' : ''} found` : `Nothing major is new on ${items.length === 1 ? 'this topic' : 'these topics'}`);
   })()
 };
+// Fills in whatever is missing, by itself: new items first, then everything saved earlier, then a weekly look for updates.
+// It needs an AI that can run unattended, so it rests while requests go through the person's own chat.
+CM.missing = i => !i.filled && (!i.summary.trim() || !i.keyConcepts.length || !i.recommendations.length);
+CM.auto = (() => {
+  const S = CM.store, wait = ms => new Promise(r => setTimeout(r, ms));
+  let running = false, noSearch = false, asked = false;
+  const can = () => S.snapshot().phase === 'open' && CM.ai.provider.ready && !CM.ai.provider.manual && S.snapshot().prefs.autoFill !== false;
+  const say = patch => S.set({ auto: { ...S.snapshot().auto, ...patch } });
+  const todo = () => S.snapshot().items.filter(i => CM.missing(i) && i.tries < 3);
+  const stale = () => noSearch || !CM.ai.provider.search ? [] : S.snapshot().items.filter(i => !/^Untitled /.test(i.title) && (!i.checkedAt || CM.date.diff(CM.date.today(), i.checkedAt) >= 7)).slice(0, 8);
+  const one = async it => {
+    const k = it.id + 'digest'; if (S.snapshot().busy[k]) return wait(1500);
+    S.busy(k, true);
+    try {
+      let now = it;
+      if (it.sourceUrl && /^Untitled /.test(it.title)) {
+        const f = await CM.ai.youtube(it.sourceUrl) || await CM.ai.lookup(it); if (!f) return S.patch(it.id, i => ({ tries: i.tries + 1 }));
+        now = S.patch(it.id, i => ({ title: f.title, authorOrChannel: i.authorOrChannel || f.authorOrChannel })); if (!now) return;
+      }
+      const d = await CM.ai.digest(now); d ? apply(it.id, d) : S.patch(it.id, i => ({ tries: i.tries + 1 }));
+    } finally { S.busy(k, false); }
+  };
+  const run = async () => {
+    let slow = 0;
+    while (can()) {
+      const list = todo(), old = list.length ? [] : stale();
+      if (!list.length && !old.length) break;
+      say({ left: list.length, checking: old.length, paused: '' });
+      try {
+        if (list.length) await one(list[0]);
+        else { const f = await CM.ai.updates(old); old.forEach(o => S.patch(o.id, i => ({ checkedAt: CM.date.today(), updates: [...(f[o.id] || []), ...i.updates] }))); }
+        slow = 0;
+      } catch (e) {
+        console.warn('auto', e);
+        if (e?.code === 'no_search') { noSearch = true; if (list.length) S.patch(list[0].id, { tries: 3 }); continue; }
+        if (['rate_limited', 'busy', 'offline'].includes(e?.code)) { if (++slow < 3) { say({ paused: 'wait' }); await wait(65000); continue; } return say({ paused: 'limit' }); }
+        if (['not_granted', 'bad_key'].includes(e?.code)) return say({ paused: e.code });
+        if (list.length) S.patch(list[0].id, i => ({ tries: i.tries + 1 })); else old.forEach(o => S.patch(o.id, { checkedAt: CM.date.today() }));
+      }
+    }
+    say({ left: 0, checking: 0, paused: '' });
+  };
+  const kick = () => { if (running) { asked = true; return; } if (!can()) return; running = true; asked = false; run().finally(() => { running = false; if (asked) kick(); }); };
+  CM.ai.listeners.add(() => { noSearch = false; setTimeout(kick); });
+  setInterval(kick, 3600000);
+  return { kick, can };
+})();
 CM.fileUpdate = (item, u) => {
   CM.store.patch(item.id, i => ({ updates: i.updates.map(x => x.id === u.id ? { ...x, read: true } : x), notes: (i.notes.trimEnd() + `\n\n**Update, ${CM.date.short(u.date)}:** ${u.headline}. ${u.summary}${u.sourceUrl ? ` [Source](${u.sourceUrl})` : ''}`).trimStart() }));
   CM.store.toast(`Added to your notes on "${item.title}"`);

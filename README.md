@@ -26,7 +26,9 @@ None of these need a key:
 - Summaries, questions, grading, suggestions and updates run in your own Claude chat. The app copies the request, you paste the reply back, and it fills in the rest. Other AI chats work too.
 - For videos, paste the YouTube transcript to get a summary of what is really said.
 
-To skip the copying, a person can add their own Gemini key under **Settings > AI help**. It is encrypted with their password, stays in their browser and is sent only to Google. When Gemini's free limit runs out, the app offers the Claude chat instead. Never put a key in this repository.
+One copy and paste can fill in up to four items at once.
+
+To skip the copying, a person can add their own Gemini key under **Settings > AI help**. It is encrypted with their password, stays in their browser and is sent only to Google. With a key connected, new and existing items are filled in automatically while the page is open. When Gemini's free limit runs out, the app offers the Claude chat instead. Never put a key in this repository.
 
 To use another AI service, set `CM.ai.provider` in `js/ai.js`.
 

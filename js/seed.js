@@ -71,8 +71,8 @@ The dark centre is not the event horizon. It is a **shadow** about 2.6 times lar
         { id: 'u1', date: '2026-08-04', headline: 'M87* mapped in two radio colours', summary: 'A team led by Shao Zhan-Zhan found that emission switches from opaque to transparent right at the radius of the famous ring, which helps separate plasma effects from gravity.', sourceUrl: 'https://www.mpifr-bonn.mpg.de/announcements/2026/m87-in-two-colours', read: false },
         { id: 'u2', date: '2025-09-16', headline: 'Magnetic pattern around M87* flipped between 2017 and 2021', summary: 'New Event Horizon Telescope images show polarised light reversing direction, so the field near the hole is changing over a few years.', sourceUrl: 'https://eventhorizontelescope.org/new-eht-images-reveal-unexpected-polarization-flips-at-m87', read: true }
       ],
-      masteryScore: 46, intervalDays: 3, reps: 1, ease: 2.36, step: 1, lastReviewedDate: ago(4), nextReviewDate: ago(1),
-      evaluationHistory: [ev(20, 33, ['Photon sphere', 'Relativistic beaming'], 'depth'), ev(4, 55, ['Photon sphere'])],
+      masteryScore: 46, intervalDays: 7, reps: 1, ease: 2.36, step: 0, lastReviewedDate: ago(8), nextReviewDate: ago(1),
+      evaluationHistory: [ev(20, 33, ['Photon sphere', 'Relativistic beaming'], 'depth'), ev(8, 55, ['Photon sphere'])],
       questions: [
         mcq('Black hole shadow', 'Why is the dark region in the image larger than the event horizon?', ['The telescope blurs the edge outwards', 'Gravity captures light that passes well outside the horizon', 'Dust in the disk blocks the light', 'The hole is spinning too fast to image'], 1, 'Rays aimed as far out as about 2.6 Schwarzschild radii still get bent inwards and captured, so no light reaches us from that wider region.'),
         mcq('Relativistic beaming', 'If the plasma orbited in the opposite direction, what would change in the picture?', ['The bright side would switch sides', 'The shadow would shrink', 'The ring would vanish', 'Nothing would change'], 0, 'Brightness asymmetry comes from motion towards or away from us. Reverse the motion and the bright side moves.'),
@@ -119,7 +119,7 @@ A person who reads no Chinese sits in a room with a rulebook. Notes in Chinese c
     },
     {
       id: 'sample-attention', dish: 2, title: 'Attention Is All You Need', type: 'article', authorOrChannel: 'Vaswani et al., 2017', sourceUrl: 'https://arxiv.org/abs/1706.03762',
-      tags: ['ai', 'machine-learning', 'sequence-models'], createdAt: ago(9),
+      tags: ['ai', 'machine-learning', 'sequence-models'], createdAt: ago(16),
       summary: `## The idea
 Drop recurrence. Let every token look at every other token directly, and weigh what it finds. The result is the **Transformer**, which trains in parallel and handles long-range links well.
 
@@ -142,8 +142,8 @@ Drop recurrence. Let every token look at every other token directly, and weigh w
       updates: [
         { id: 'u1', date: '2025-11-26', headline: 'Gated attention wins a NeurIPS 2025 best paper award', summary: "The Qwen team's paper adds a learned gate after attention, which improves training stability and reduces the pull of the first token.", sourceUrl: 'https://blog.neurips.cc/2025/11/26/announcing-the-neurips-2025-best-paper-awards/', read: false }
       ],
-      masteryScore: 34, intervalDays: 1, reps: 1, ease: 2.36, step: 0, lastReviewedDate: ago(1), nextReviewDate: today,
-      evaluationHistory: [ev(8, 25, ['Query, key, value', 'Scaling by sqrt(d_k)'], 'depth'), ev(1, 40, ['Scaling by sqrt(d_k)'])],
+      masteryScore: 34, intervalDays: 7, reps: 1, ease: 2.36, step: 0, lastReviewedDate: ago(7), nextReviewDate: today,
+      evaluationHistory: [ev(15, 25, ['Query, key, value', 'Scaling by sqrt(d_k)'], 'depth'), ev(7, 40, ['Scaling by sqrt(d_k)'])],
       questions: [
         mcq('Positional encoding', 'You remove positional encodings from a Transformer encoder and shuffle the words of a sentence. What happens to each word\'s output?', ['It changes completely', 'It stays the same, just in shuffled order', 'It becomes zero', 'Only the first word changes'], 1, 'Self-attention treats its input as a set. Without positions, reordering the input only reorders the output.'),
         mcq('Scaling by sqrt(d_k)', 'What goes wrong if you skip the division by sqrt(d_k) in a high-dimensional model?', ['Memory use doubles', 'Attention becomes uniform', 'Softmax saturates and gradients become tiny', 'The heads become identical'], 2, 'Large dot products push softmax towards a single spike, where its gradient is close to zero.'),
